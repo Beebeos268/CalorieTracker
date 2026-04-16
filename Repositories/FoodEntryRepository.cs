@@ -1,4 +1,5 @@
 ﻿using CalorieTracker.Data;
+using CalorieTracker.DTOs;
 using CalorieTracker.Models;
 using Microsoft.EntityFrameworkCore;
 using System.Collections.Generic;
@@ -32,9 +33,44 @@ namespace CalorieTracker.Repositories
             }
         }
 
-        public async Task<IEnumerable<FoodEntry>> GetAllAsync()
+        public async Task<IEnumerable<FoodEntry>> GetAllAsync(PaginationQueryDto queryDto)
         {
-            return await _context.FoodEntries.ToListAsync();
+            var query = _context.FoodEntries.AsQueryable();
+
+            if (!string.IsNullOrWhiteSpace(queryDto.Search))
+            {
+                query = query.Where(x => x.TenMonAn.Contains(queryDto.Search));
+            }
+            if (!string.IsNullOrWhiteSpace(queryDto.SortBy))
+            {
+                switch (queryDto.SortBy.ToLower())
+                {
+                    case "socalo":
+                        query = queryDto.IsAscending
+                            ? query.OrderBy(x => x.SoCalo)
+                            : query.OrderByDescending(x => x.SoCalo);
+                        break;
+
+                    case "tenmonan": 
+                        query = queryDto.IsAscending
+                            ? query.OrderBy(x => x.TenMonAn)
+                            : query.OrderByDescending(x => x.TenMonAn);
+                        break;
+
+                    default: 
+                        query = query.OrderBy(x => x.Id);
+                        break;
+                }
+            }
+            else
+            {
+                query = query.OrderBy(x => x.Id);
+            }
+            var pagedQuery = query
+                .Skip((queryDto.PageNumber - 1) * queryDto.PageSize)
+                .Take(queryDto.PageSize);
+
+            return await pagedQuery.ToListAsync();
         }
 
         public async Task<IEnumerable<FoodEntry>> GetByDateAsync(DateTime date)

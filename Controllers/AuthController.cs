@@ -1,113 +1,88 @@
-﻿using CalorieTracker.Models;
-using CalorieTracker.DTOs;
+﻿using Asp.Versioning;
+using CalorieTracker.DTOs; 
+using CalorieTracker.Models; 
+using CalorieTracker.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.IdentityModel.Tokens;
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
-using System.Text;
+using Microsoft.Win32;
 
-namespace CalorieTracker.Controllers 
+namespace CalorieTracker.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
+    [ApiVersion("1.0")] 
+    [ApiVersion("2.0")]
     public class AuthController : ControllerBase
     {
-        private readonly UserManager<User> _userManager;
-        private readonly IConfiguration _configuration;
-       
-        public AuthController(
-            UserManager<User> userManager,
-            IConfiguration configuration)
+        private readonly UserManager<AppUser> _userManager;
+        private readonly SignInManager<AppUser> _signInManager;
+        private readonly ITokenService _tokenService;
+        public AuthController(UserManager<AppUser> userManager, SignInManager<AppUser> signInManager,ITokenService tokenService)
         {
             _userManager = userManager;
-            _configuration = configuration;
+            _signInManager = signInManager;
+            _tokenService = tokenService;
         }
 
-        [HttpPost("register")]
+        [HttpPost("register")]   
         public async Task<IActionResult> Register([FromBody] RegisterDto registerDto)
         {
-            var userExists = await _userManager.FindByNameAsync(registerDto.Username!);
-            if (userExists != null)
+            if (!ModelState.IsValid)
             {
-                return BadRequest(new { Message = "Username đã tồn tại!" });
+                return BadRequest(ModelState);
             }
 
-            var userByEmailExists = await _userManager.FindByEmailAsync(registerDto.Email!);
-            if (userByEmailExists != null)
+            var user = new AppUser
             {
-                return BadRequest(new { Message = "Email đã tồn tại!" });
-            }
-            User user = new()
-            {
-                Email = registerDto.Email,                                                                                                  
-                SecurityStamp = Guid.NewGuid().ToString(), 
-                UserName = registerDto.Username
+                UserName = registerDto.Username,
+                Email = registerDto.Email
             };
 
-            try
+            var result = await _userManager.CreateAsync(user, registerDto.Password!);
+
+            if (result.Succeeded)
             {
-                var result = await _userManager.CreateAsync(user, registerDto.Password!);
-
-                if (!result.Succeeded)
-                {
-                    return BadRequest(new { Message = "Tạo user thất bại!", Errors = result.Errors });
-                }
-
-                return Ok(new { Message = "Tạo user thành công!" });
+                return Ok(new { Message = "User registered successfully!" });
             }
-            catch (Exception ex)
+            else
             {
-                return StatusCode(StatusCodes.Status500InternalServerError, new { Message = "Đã xảy ra lỗi hệ thống!", Details = ex.Message });
+                return BadRequest(result.Errors);
             }
         }
 
-        [HttpPost("login")]
+
+        [HttpPost("login")]          
         public async Task<IActionResult> Login([FromBody] LoginDto loginDto)
         {
-            var user = await _userManager.FindByNameAsync(loginDto.Username!);
-
-            if (user != null && await _userManager.CheckPasswordAsync(user, loginDto.Password!))
+            if (!ModelState.IsValid)
             {
-                var jwtToken = GenerateJwtToken(user);
+                return BadRequest(ModelState);
+            }
+
+            var user = await _userManager.FindByNameAsync(loginDto.Username!);
+            if (user == null)
+            {
+                return Unauthorized(new { Message = "Invalid username or password" } );
+            }
+
+            var result = await _signInManager.CheckPasswordSignInAsync(user, loginDto.Password!, false);
+
+            if (result.Succeeded)
+            {
+                var token = _tokenService.CreateToken(user);
 
                 return Ok(new
                 {
-                    Message = "Đăng nhập thành công!",
-                    Token = jwtToken
+                    Username = user.UserName,
+                    Email = user.Email,
+                    Token = token 
                 });
+             
             }
-
-            return Unauthorized(new { Message = "Sai Username hoặc Password!" });
-        }
-        private string GenerateJwtToken(User user)
-        {
-            var secretKey = _configuration["JwtSettings:Secret"];
-            var validIssuer = _configuration["JwtSettings:ValidIssuer"];
-            var validAudience = _configuration["JwtSettings:ValidAudience"];
-
-            if (string.IsNullOrEmpty(secretKey) || string.IsNullOrEmpty(validIssuer) || string.IsNullOrEmpty(validAudience))
+            else
             {
-                throw new InvalidOperationException("Thiếu cấu hình JWT trong appsettings.json. Anh zai check lại file config đi!");
+                return Unauthorized(new { Message = "Invalid username or password" });
             }
-            var authSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secretKey));
-
-            var authClaims = new List<Claim>
-            {
-                new Claim(JwtRegisteredClaimNames.Sub, user.Id), 
-                new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()), 
-                new Claim(ClaimTypes.Name, user.UserName !), 
-                new Claim(ClaimTypes.Email, user.Email !) 
-            };
-            var token = new JwtSecurityToken(
-                issuer: validIssuer,
-                audience: validAudience,
-                expires: DateTime.Now.AddHours(1), 
-                claims: authClaims,
-                signingCredentials: new SigningCredentials(authSigningKey, SecurityAlgorithms.HmacSha256)
-            );
-
-            return new JwtSecurityTokenHandler().WriteToken(token);
         }
     }
 }

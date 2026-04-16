@@ -9,9 +9,10 @@ namespace CalorieTracker.Services
     {
         Task<ApiResponse<FoodEntry>> AddFoodEntryAsync(CreateFoodEntryDto createDto);
 
-        Task<IEnumerable<FoodEntry>> GetAllAsync();
-        Task<FoodEntry?> GetByIdAsync(int id); 
-        Task UpdateAsync(FoodEntry foodEntry);
-        Task DeleteAsync(int id);
+        Task<ApiResponse<IEnumerable<FoodEntry>>> GetAllAsync(PaginationQueryDto queryDto);
+        Task<ApiResponse<FoodEntry>> GetByIdAsync(int id);
+        Task<ApiResponse<FoodEntry>> UpdateEntry(int id, FoodEntryUpdateDto updateDto);
+        Task<ApiResponse<object>> DeleteAsync(int id);
+        Task<ApiResponse<bool>> UpdateImageUrlAsync(int id, string imageUrl);
     }
 }

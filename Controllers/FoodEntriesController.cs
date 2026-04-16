@@ -1,72 +1,150 @@
-﻿using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Identity;
-using CalorieTracker.Services;
-using CalorieTracker.Models;
+﻿using Asp.Versioning;
+using AutoMapper;
 using CalorieTracker.DTOs;
-
+using CalorieTracker.Models;
+using CalorieTracker.Repositories;
+using CalorieTracker.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
 
-namespace CalorieTracker.Controllers
+namespace CalorieTracker.Controller
 {
+    [ApiVersion("1.0")]
     [Authorize]
+    [Route("api/v{version:apiVersion}/[controller]")]
     [ApiController]
-    [Route("api/[controller]")]
+
+
     public class FoodEntriesController : ControllerBase
     {
         private readonly IFoodEntryService _foodEntryService;
-        public FoodEntriesController(IFoodEntryService foodEntryService)
+        private readonly IWebHostEnvironment _environment;
+        private readonly ILogger<FoodEntriesController> _logger;
+        private readonly IMapper _mapper;
+        private readonly IUnitOfWork _unitOfWork;
+        public FoodEntriesController(IFoodEntryService foodEntryService, IWebHostEnvironment 
+            environment, ILogger<FoodEntriesController> logger,IMapper mapper, IUnitOfWork unitOfWork)
+
         {
             _foodEntryService = foodEntryService;
+            _environment = environment;
+            _logger = logger;
+            _mapper = mapper;
+            _unitOfWork = unitOfWork;
         }
 
         [HttpPost]
-        public async Task<IActionResult> AddFoodEntry(
-            [FromBody] CreateFoodEntryDto createDto)
+        public async Task<IActionResult> AddFoodEntry([FromBody] CreateFoodEntryDto createDto)
         {
-            var response = await _foodEntryService.AddFoodEntryAsync(createDto);
+            _logger.LogInformation("--- Bắt đầu thêm món ăn mới: {FoodName} ---", createDto.TenMonAn);
+            try
+            {
+                var response = await _foodEntryService.AddFoodEntryAsync(createDto);
 
-            return Ok(response);
+                if (!response.Success)
+                {
+                    _logger.LogWarning("Thêm món ăn thất bại. Message: {Message}", response.Message);
+                }
+
+                _logger.LogInformation("Thêm món ăn thành công, Id mới là: {Id}", response.Data!.Id);
+                return Ok(response!);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "--- LỖI 500 KHÔNG MONG MUỐN TẠI AddFoodEntry ---");
+                return StatusCode(500, new ApiResponse<object> { Success = false, Message = "Ra dại! Có lỗi server xảy ra." });
+            }
         }
 
         [HttpGet]
-        public async Task<IActionResult> GetAllEntries()
+        public async Task<IActionResult> GetAllEntries([FromQuery] PaginationQueryDto queryDto)
         {
-            var entries = await _foodEntryService.GetAllAsync();
-            return Ok(entries);
-        }
-
-        [HttpGet("{id}")]
-        public async Task<IActionResult> GetEntryById(int id)
-        {
-            var entry = await _foodEntryService.GetByIdAsync(id);
-
-            if (entry == null)
             {
-                return NotFound();
+                var entries = await _foodEntryService.GetAllAsync(queryDto);
+                return Ok(entries);
             }
+        }
+        [HttpGet("{id}")]
+        public async Task<IActionResult> GetById(int id) 
+        {
+            var response = await _foodEntryService.GetByIdAsync(id);
 
-            return Ok(entry);
+            if (!response.Success)
+            {
+                return NotFound(response);
+            }
+            return Ok(response);
         }
 
         [HttpPut("{id}")]
-        public async Task<IActionResult> UpdateEntry(int id, [FromBody] FoodEntry foodEntry)
+
+        public async Task<IActionResult> UpdateEntry(int id, [FromBody] FoodEntryUpdateDto updateDto)
         {
-            if (id != foodEntry.Id)
+            var response = await _foodEntryService.UpdateEntry(id, updateDto);
+
+            if (!response.Success)
             {
-                return BadRequest("ID không khớp, xem lại đi em zai!");
+                return NotFound(response); 
             }
 
-            await _foodEntryService.UpdateAsync(foodEntry);
-
-            return NoContent();
+            return Ok(response); 
         }
-
         [HttpDelete("{id}")]
+        [Authorize(Roles = "Admin")]
         public async Task<IActionResult> DeleteEntry(int id)
         {
-            await _foodEntryService.DeleteAsync(id);
+            var response = await _foodEntryService.DeleteAsync(id);
 
-            return NoContent();
+            if (!response.Success)
+            {
+                return NotFound(response); 
+            }
+
+            return Ok(response); 
         }
+
+        [HttpPost("{id}/upload-image")]
+        public async Task<IActionResult> UploadFoodImage(int id, IFormFile file)
+        {
+            if (file == null || file.Length == 0)
+            {
+                return BadRequest(new ApiResponse<object> { Success = false, Message = "Chưa chọn file" });
+            }
+            var allowedExtensions = new[] { ".jpg", ".jpeg", ".png", ".gif" };
+            var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
+            if (!allowedExtensions.Contains(extension))
+            {
+                return BadRequest(new ApiResponse<object> { Success = false, Message = "File này không phải ảnh!" });
+            }
+            var entryResponse = await _foodEntryService.GetByIdAsync(id);
+            if (!entryResponse.Success || entryResponse.Data == null)
+            {
+                return NotFound(new ApiResponse<object> { Success = false, Message = "Không tìm thấy món ăn này" });
+            }
+            var entry = entryResponse.Data;
+            var uniqueFileName = $"{Guid.NewGuid()}{extension}";
+            var uploadPath = Path.Combine(_environment.WebRootPath, "uploads");
+            var filePath = Path.Combine(uploadPath, uniqueFileName);
+            Directory.CreateDirectory(uploadPath);
+            using (var stream = new FileStream(filePath, FileMode.Create))
+            {
+                await file.CopyToAsync(stream);
+            }
+            entry.ImageUrl = $"/uploads/{uniqueFileName}";
+            var updateDto = new FoodEntryUpdateDto
+            {
+                Description = entry.TenMonAn,
+                Calories = entry.SoCalo,
+                EntryDate = entry.ThoiGianAn
+            };
+            updateDto.ImageUrl = entry.ImageUrl;
+
+            var updateResponse = await _foodEntryService.UpdateEntry(id, updateDto);
+
+            return Ok(updateResponse);
+        }       
     }
+
 }

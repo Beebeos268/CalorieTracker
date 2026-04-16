@@ -1,4 +1,5 @@
-﻿using CalorieTracker.Models;
+﻿using CalorieTracker.DTOs;
+using CalorieTracker.Models;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
@@ -15,6 +16,6 @@ namespace CalorieTracker.Repositories
         Task UpdateAsync(FoodEntry foodEntry);
 
         Task DeleteAsync(int id);
-        Task<IEnumerable<FoodEntry>> GetAllAsync();
+        Task<IEnumerable<FoodEntry>> GetAllAsync(PaginationQueryDto queryDto);
     }
 }

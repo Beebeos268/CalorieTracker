@@ -8,7 +8,7 @@
 
         public string Message { get; set; } = string.Empty;
 
-        public List<string>? Errors { get; set; }
+        public List<string>? Error { get; set; }
 
         public static ApiResponse<T> CreateSuccess(T data, string message = "Thành công")
         {
@@ -21,7 +21,7 @@
             {
                 Success = false,
                 Message = message,
-                Errors = errors
+                Error = errors
             };
         }
     }
